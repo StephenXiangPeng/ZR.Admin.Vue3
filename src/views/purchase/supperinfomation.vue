@@ -69,7 +69,11 @@
 				<el-table-column prop="fullName" label="供应商全称" width="200"></el-table-column>
 				<el-table-column prop="cooperationLevel" label="供应商等级" width="110"></el-table-column>
 				<el-table-column prop="businessScope" label="业务范围" width="110"></el-table-column>
-				<el-table-column prop="province" label="所在省份" width="110"></el-table-column>
+				<el-table-column prop="province" label="所在省份" width="110">
+					<template #default="scope">
+						{{ getProvinceLabel(scope.row.province) }}
+					</template>
+				</el-table-column>
 				<el-table-column prop="address" label="详细地址" width="200"></el-table-column>
 				<el-table-column prop="developmentDate" label="开发时间" width="110">
 					<template #default="scope">
@@ -1214,6 +1218,13 @@ const productselectoptions = ref([])
 const formData = ref({})
 
 // 供应商信息表
+// 在渲染时读取响应式字典，避免列表先返回时永久显示省份编码。
+const getProvinceLabel = (province) => {
+	if (province === null || province === undefined || province === '') return '';
+	return state.optionss.hr_china_provinces.find(
+		option => String(option.dictValue) === String(province)
+	)?.dictLabel || province;
+};
 const SupplierInfoTableData = ref([]);
 //分页组件
 const SupplierInfoTableDatatotalItems = ref(0);
@@ -1240,17 +1251,7 @@ function GetSupplierInfoList(start, end) {
 			}
 		}).then(response => {
 			if (response.data.result.length > 0) {
-				// 转换所在省份为label
-				const processedData = response.data.result.map(item => {
-					const provinceOption = state.optionss.hr_china_provinces.find(
-						option => option.dictValue === item.province?.toString()
-					);
-					return {
-						...item,
-						province: provinceOption?.dictLabel || item.province
-					};
-				});
-				SupplierInfoTableData.value = processedData;
+				SupplierInfoTableData.value = response.data.result;
 				resolve(response.data.data);
 			} else {
 				if (response.data.totalNum > 0 && start > 1) {
