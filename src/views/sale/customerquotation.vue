@@ -63,6 +63,9 @@
 						</el-tag>
 					</template>
 				</el-table-column>
+				<el-table-column prop="relatedInquiryId" label="关联询盘" :width="110">
+					<template #default="scope">{{ scope.row.relatedInquiryId ?? '—' }}</template>
+				</el-table-column>
 				<el-table-column prop="inquiryDate" label="询价日期" :width="110" :formatter="formatDate" />
 				<el-table-column prop="realQuotationDate" label="实际报价日期" :width="120" :formatter="formatDate" />
 				<el-table-column prop="quotationStatus" label="报价状态" :width="150" v-if="false" />
@@ -102,6 +105,21 @@
 
 		<el-dialog :modal="false" modal-penetrable v-model="quotationDialog" title="创建报价单" :close-on-click-modal=false
 			style="width: 75%;" @close="quotationDialogHandClose">
+			<template #header="{ titleId, titleClass }">
+				<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 20px; padding-right: 30px;">
+					<span :id="titleId" :class="titleClass">创建报价单</span>
+					<div style="display: flex; align-items: center; gap: 10px;">
+						<label for="quotation-related-inquiry">关联询盘</label>
+						<el-select id="quotation-related-inquiry" v-model="relatedInquiryId" :disabled="isDisabled"
+							filterable clearable
+							:loading="relatedInquiriesLoading" placeholder="请选择客户询盘" style="width: 200px;"
+							@visible-change="visible => visible && loadRelatedInquiries()" size="default">
+							<el-option v-for="item in relatedInquiryOptions" :key="item.id" :value="item.id"
+								:label="`${item.id} - ${item.customerName || item.clueName || '未填写客户名称'}`" />
+						</el-select>
+					</div>
+				</div>
+			</template>
 			<div v-if="quotationDialogform.version > 1" style="margin-bottom: 15px;">
 				<el-alert type="info" :closable="false">
 					<template #default>
@@ -396,9 +414,11 @@
 						:disabled="isDisabled" size="default">导入产品</el-button>
 					<el-button class="mt-4" type="primary" @click="onAddquotationProductItem"
 						style="margin-bottom: 10px;" :disabled="isDisabled" size="default">添加新产品</el-button>
+					<el-button class="mt-4" type="primary" @click="copyPreviousQuotationProduct"
+						style="margin-bottom: 10px;" :disabled="isDisabled || productData.length === 0"
+						size="default">复制上条产品</el-button>
 					<el-table ref="productTableRef" :data="productData"
-						style="width: 100%;margin-bottom: 15px; table-layout: fixed;"
-						max-height="550"
+						style="width: 100%;margin-bottom: 15px; table-layout: fixed;" max-height="550"
 						:header-cell-style="{ background: '#d1d5db', color: '#333', fontWeight: 'bold' }"
 						:row-style="{ height: '20px' }" :cell-style="{ padding: '2px 0' }">
 						<el-table-column prop="productNum" label="产品编号" width="120" />
@@ -457,8 +477,8 @@
 						<el-table-column prop="ProfitMargin" label="利润率%" width="100">
 							<template #default="scope">
 								<el-input @blur="formatNumber(scope.row, 'ProfitMargin')"
-									v-model="scope.row.ProfitMargin"
-									:data-calculation-row-index="scope.$index" data-calculation-field="ProfitMargin"
+									v-model="scope.row.ProfitMargin" :data-calculation-row-index="scope.$index"
+									data-calculation-field="ProfitMargin"
 									:class="getCalculationInputClass(scope.row, 'ProfitMargin')"
 									@change="calculateTotal" :disabled="isDisabled" />
 							</template>
@@ -466,8 +486,8 @@
 						<el-table-column prop="quotationnum" label="报价数量" width="110">
 							<template #default="scope">
 								<el-input @blur="formatNumber(scope.row, 'quotationnum')"
-									v-model="scope.row.quotationnum"
-									:data-calculation-row-index="scope.$index" data-calculation-field="quotationnum"
+									v-model="scope.row.quotationnum" :data-calculation-row-index="scope.$index"
+									data-calculation-field="quotationnum"
 									:class="getCalculationInputClass(scope.row, 'quotationnum')"
 									@change="calculateTotal" :disabled="isDisabled" />
 							</template>
@@ -503,8 +523,8 @@
 						<el-table-column prop="purchaseunitprice" label="采购单价" width="110">
 							<template #default="scope">
 								<el-input @blur="formatNumber2(scope.row, 'purchaseunitprice')"
-									v-model="scope.row.purchaseunitprice"
-									:data-calculation-row-index="scope.$index" data-calculation-field="purchaseunitprice"
+									v-model="scope.row.purchaseunitprice" :data-calculation-row-index="scope.$index"
+									data-calculation-field="purchaseunitprice"
 									:class="getCalculationInputClass(scope.row, 'purchaseunitprice')"
 									@change="calculateTotal" :disabled="isDisabled" />
 							</template>
@@ -583,8 +603,8 @@
 						<el-table-column prop="outerboxloading" label="外箱装量" width="100">
 							<template #default="scope">
 								<el-input @blur="formatNumber(scope.row, 'outerboxloading')"
-									v-model="scope.row.outerboxloading"
-									:data-calculation-row-index="scope.$index" data-calculation-field="outerboxloading"
+									v-model="scope.row.outerboxloading" :data-calculation-row-index="scope.$index"
+									data-calculation-field="outerboxloading"
 									:class="getCalculationInputClass(scope.row, 'outerboxloading')"
 									@change="calculateTotal" :disabled="isDisabled" />
 							</template>
@@ -854,9 +874,9 @@
 				<el-table-column prop="unitPrice" label="最新采购单价" width="120" />
 			</el-table>
 			<el-pagination @current-change="SearchProducthandlePageChange" @size-change="SearchProducthandleSizeChange"
-				:current-page="SearchProductCurrentPage" :page-size="SearchProductpageSize" :total="SearchProducttotalItems"
-				:page-sizes="[10, 20, 30, 50]" background layout="total, sizes, prev, pager, next, jumper"
-				style="margin-top: 10px; text-align: right;" />
+				:current-page="SearchProductCurrentPage" :page-size="SearchProductpageSize"
+				:total="SearchProducttotalItems" :page-sizes="[10, 20, 30, 50]" background
+				layout="total, sizes, prev, pager, next, jumper" style="margin-top: 10px; text-align: right;" />
 			<template #footer>
 				<span class="dialog-footer">
 					<el-button type="danger" @click="SearchProcutDialog = false">
@@ -1136,6 +1156,47 @@ const reset = () => {
 
 const search = () => {
 	GetQuotationList(currentPage.value, pageSize.value);
+}
+
+// 标题栏关联客户询盘，保存到报价单 RelatedInquiryId。
+const relatedInquiryId = ref<number | null>(null)
+const relatedInquiryOptions = ref([])
+const relatedInquiriesLoading = ref(false)
+let relatedInquiryRequestId = 0
+const loadRelatedInquiries = async () => {
+	const requestId = ++relatedInquiryRequestId
+	relatedInquiriesLoading.value = true
+	try {
+		// 客户询盘列表接口返回当前页数组，逐页读取供下拉框本地筛选。
+		const items = []
+		const pageSize = 100
+		for (let pageNum = 1; ; pageNum++) {
+			const response = await request({
+				url: 'CustomerLeads/GetCustomerLeadsListByUserID/GetList',
+				method: 'GET',
+				params: { PageNum: pageNum, PageSize: pageSize }
+			})
+			if (requestId !== relatedInquiryRequestId) return
+			const page = Array.isArray(response.data) ? response.data : []
+			items.push(...page)
+			if (page.length < pageSize) break
+		}
+		if (requestId === relatedInquiryRequestId) {
+			// 查询结果中保留当前关联，避免旧询盘不在第一页时仅显示空白。
+			if (relatedInquiryId.value && !items.some(item => item.id === relatedInquiryId.value)) {
+				const selected = relatedInquiryOptions.value.find(item => item.id === relatedInquiryId.value)
+				items.unshift(selected || { id: relatedInquiryId.value, customerName: '已关联询盘' })
+			}
+			relatedInquiryOptions.value = items
+		}
+	} catch (error) {
+		if (requestId === relatedInquiryRequestId) {
+			relatedInquiryOptions.value = []
+			ElMessage.error('获取询盘列表失败，请重试')
+		}
+	} finally {
+		if (requestId === relatedInquiryRequestId) relatedInquiriesLoading.value = false
+	}
 }
 
 //创建报价窗体
@@ -1485,6 +1546,8 @@ const quotationDialogformRules = reactive<FormRules<quotationDialogform>>({
 })
 
 const OpenQuotationDialog = async () => {
+	relatedInquiryId.value = null;
+	relatedInquiryOptions.value = [];
 	GetNextQuotationNo();
 	const currentDate = new Date();
 	const formattedDate = currentDate.toISOString().split('T')[0];
@@ -1884,6 +1947,23 @@ const onAddquotationProductItem = () => {
 	});
 }
 
+// 复制最后一条资料，保留原产品编号，清除关联 ID 后按新产品保存。
+const copyPreviousQuotationProduct = () => {
+	if (isDisabled.value || productData.value.length === 0) return;
+	const previousProduct = productData.value[productData.value.length - 1];
+	const copiedProduct = JSON.parse(JSON.stringify(previousProduct));
+	delete copiedProduct.id;
+	delete copiedProduct.ID;
+	delete copiedProduct.quotationID;
+	delete copiedProduct.quotationId;
+	copiedProduct.productId = 0;
+	copiedProduct.isImported = false;
+	copiedProduct.IsNewProduct = 1;
+	isImportProduct.value = false;
+	productData.value.push(copiedProduct);
+	calculateTotal();
+};
+
 const handleCloseSearchProcutDialog = () => {
 	searchProductNameText.value = '';
 }
@@ -2194,6 +2274,7 @@ const calculateTotal = () => {
 const addQuotationRequest = reactive({
 	id: 0,
 	quotationNum: '',
+	relatedInquiryId: null as number | null,
 	inquiryDate: '',
 	realQuotationDate: '',
 	validityPeriod: null,
@@ -2287,6 +2368,7 @@ const AddQuotation = async (formEl: FormInstance | undefined) => {
 			addQuotationRequest.customerid = parseInt(quotationDialogform.customernum);
 			addQuotationRequest.quotationProductDetailsList = [];
 			addQuotationRequest.quotationNum = quotationDialogform.quotationnum;
+			addQuotationRequest.relatedInquiryId = relatedInquiryId.value;
 			addQuotationRequest.inquiryDate = quotationDialogform.inquirydate;
 			addQuotationRequest.realQuotationDate = quotationDialogform.realquotationdate;
 			addQuotationRequest.validityPeriod = quotationDialogform.validityperiod;
@@ -2469,6 +2551,7 @@ const SaveDraft = async () => {
 	addQuotationRequest.customerid = parseInt(quotationDialogform.customernum) || 0;
 	addQuotationRequest.quotationProductDetailsList = [];
 	addQuotationRequest.quotationNum = quotationDialogform.quotationnum || '';
+	addQuotationRequest.relatedInquiryId = relatedInquiryId.value;
 	addQuotationRequest.inquiryDate = quotationDialogform.inquirydate || new Date().toISOString().split('T')[0];
 	addQuotationRequest.realQuotationDate = quotationDialogform.realquotationdate || new Date().toISOString().split('T')[0];
 	addQuotationRequest.validityPeriod = quotationDialogform.validityperiod || 30;
@@ -2688,6 +2771,10 @@ function GetQuotationList(start, end) {
 //#region 查看报价单详情
 const EditQuotationId = ref(0);
 const ChcekDetails = async (row) => {
+	relatedInquiryId.value = row.relatedInquiryId ?? null;
+	relatedInquiryOptions.value = relatedInquiryId.value
+		? [{ id: relatedInquiryId.value, customerName: '已关联询盘' }] : [];
+	if (relatedInquiryId.value) loadRelatedInquiries();
 	// if (row.quotationStatus == '待审核') {
 	// 	isReviewBtnShow.value = true;
 	// } else {
@@ -2891,6 +2978,7 @@ const EditSaveQuotation = async (formEl: FormInstance | undefined) => {
 			addQuotationRequest.id = EditQuotationId.value;
 			addQuotationRequest.customerid = parseInt(quotationDialogform.customernum);
 			addQuotationRequest.quotationNum = quotationDialogform.quotationnum;
+			addQuotationRequest.relatedInquiryId = relatedInquiryId.value;
 			addQuotationRequest.inquiryDate = quotationDialogform.inquirydate;
 			addQuotationRequest.realQuotationDate = quotationDialogform.realquotationdate;
 			addQuotationRequest.validityPeriod = quotationDialogform.validityperiod;
@@ -3053,6 +3141,9 @@ const quotationDialogHandClose = () => {
 		return;
 	}
 	quotationDialog.value = false;
+	++relatedInquiryRequestId;
+	relatedInquiryId.value = null;
+	relatedInquiryOptions.value = [];
 	productData.value = [];
 	QuotationRemarksTextarea.value = '';
 	isSaveBtnShow.value = true;

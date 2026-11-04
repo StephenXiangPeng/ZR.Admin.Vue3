@@ -283,27 +283,6 @@
 										show-overflow-tooltip />
 									<!--发件人列 -->
 									<el-table-column prop="name" label="发件人" min-width="200" show-overflow-tooltip />
-									<el-table-column prop="FromEmailAddress" label="发件人Email" min-width="200"
-										show-overflow-tooltip v-if="false" />
-									<!--收件人列 -->
-									<el-table-column prop="toEmail" label="收件人" min-width="200" show-overflow-tooltip
-										v-if="false" />
-									<!-- 主题列 -->
-									<el-table-column prop="subject" min-width="400" label="主题" show-overflow-tooltip>
-										<template #default="{ row }">
-											<div style="display: flex; align-items: center;">
-												<span>{{ row.subject }}</span>
-												<el-icon v-if="row.hasAttachments"
-													style="margin-left: 8px; color: #909399;">
-													<Paperclip />
-												</el-icon>
-											</div>
-										</template>
-									</el-table-column>
-									<!-- 日期列（系统分类 / 邮件分类：服务端排序） -->
-									<el-table-column prop="date" label="日期" min-width="150" show-overflow-tooltip
-										:sortable="isListDateSortable ? 'custom' : false" />
-
 									<!-- 标签列 -->
 									<el-table-column prop="emailTags" label="标签ID" min-width="150" v-if="false"
 										show-overflow-tooltip />
@@ -326,12 +305,34 @@
 											</div>
 										</template>
 									</el-table-column>
+									<el-table-column prop="FromEmailAddress" label="发件人Email" min-width="200"
+										show-overflow-tooltip v-if="false" />
+									<!--收件人列 -->
+									<el-table-column prop="toEmail" label="收件人" min-width="200" show-overflow-tooltip
+										v-if="false" />
+									<!-- 主题列 -->
+									<el-table-column prop="subject" min-width="400" label="主题" show-overflow-tooltip>
+										<template #default="{ row }">
+											<div style="display: flex; align-items: center;">
+												<span>{{ row.subject }}</span>
+												<el-icon v-if="row.hasAttachments"
+													style="margin-left: 8px; color: #909399;">
+													<Paperclip />
+												</el-icon>
+											</div>
+										</template>
+									</el-table-column>
+									<!-- 日期列（系统分类 / 邮件分类：服务端排序） -->
+									<el-table-column prop="date" label="日期" min-width="150" show-overflow-tooltip
+										:sortable="isListDateSortable ? 'custom' : false" />
+
+
 								</el-table>
 							</div>
 							<!-- 添加分页组件 -->
 							<div class="pagination-container" ref="paginationRef">
 								<el-pagination v-model:current-page="currentPage" v-model:page-size="pageSize"
-									:page-sizes="[20, 30, 50]" :total="totalItems" @size-change="handleSizeChange"
+									:page-sizes="[20, 30, 50, 100]" :total="totalItems" @size-change="handleSizeChange"
 									@current-change="handleCurrentChange"
 									layout="total, slot, sizes, prev, pager, next, jumper"
 									class="email-list-pagination">
@@ -447,9 +448,11 @@
 							<!-- 邮件正文 -->
 							<div class="email-body">
 								<div class="email-content-wrapper">
-									<!-- 添加安全的 HTML 内容渲染 -->
-									<div class="email-content" v-html="currentEmail.content" :style="emailContentStyle">
-									</div>
+									<!-- 独立文档隔离邮件 CSS；关闭详情时卸载正文 -->
+									<iframe v-if="showEmailDetail" ref="emailContentFrame" class="email-content-frame" title="邮件正文"
+										:srcdoc="emailContentDocument" :style="{ height: `${emailFrameHeight}px` }"
+										sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" @load="observeEmailFrame"
+										referrerpolicy="no-referrer" />
 								</div>
 							</div>
 
@@ -1163,11 +1166,11 @@ function buildQuotedBlock(mail: {
 	return `
     <div class="quoted-mail">
       <div class="quoted-title">------------------ 原始邮件 ------------------</div>
-      <div class="quoted-meta"><b>发件人:</b> ${mail.from}</div>
-      <div class="quoted-meta"><b>发送时间:</b> ${mail.date}</div>
-      <div class="quoted-meta"><b>主题:</b> ${mail.subject}</div>
-      <div class="quoted-meta"><b>收件人:</b> ${mail.to}</div>
-      ${mail.cc ? `<div class="quoted-meta"><b>抄送:</b> ${mail.cc}</div>` : ''}
+      <div class="quoted-meta"><b>发件人:</b> ${esc(mail.from)}</div>
+      <div class="quoted-meta"><b>发送时间:</b> ${esc(mail.date)}</div>
+      <div class="quoted-meta"><b>主题:</b> ${esc(mail.subject)}</div>
+      <div class="quoted-meta"><b>收件人:</b> ${esc(mail.to)}</div>
+      ${mail.cc ? `<div class="quoted-meta"><b>抄送:</b> ${esc(mail.cc)}</div>` : ''}
       <div class="quoted-body">${body}</div>
     </div>
   `
@@ -1390,7 +1393,7 @@ const currentEmail = ref({
 
 // 邮件列表相关
 const currentPage = ref(1)
-const pageSize = ref(50)
+const pageSize = ref(100)
 const totalItems = ref(0)
 /** 列表日期排序（服务端），对应 GetArchive / GetInbox 的 orderby / sortType */
 const DEFAULT_EMAIL_LIST_SORT = { orderby: 'emaildate', sortType: 'desc' }
@@ -2458,15 +2461,39 @@ const defaultProps = {
 	label: 'label'
 }
 
-// 获取自定义文件夹列表
+// 同一层按业务身份合并重复节点，保留双方子项；同名但不同身份的分类不合并。
+const deduplicateEmailFolders = (folders) => {
+	const nodes = []
+	const nodesByKey = new Map()
+	for (const folder of Array.isArray(folders) ? folders : []) {
+		if (!folder || typeof folder !== 'object') continue
+		const hasBusinessId = folder.type != null && folder.dataId != null
+		const key = hasBusinessId ? `${folder.type}:${folder.dataId}`
+			: folder.id != null ? `id:${folder.id}` : null
+		const existing = key == null ? null : nodesByKey.get(key)
+		const children = Array.isArray(folder.children) ? folder.children : []
+		if (existing) {
+			existing.children.push(...children)
+		} else {
+			const node = { ...folder, children: [...children] }
+			nodes.push(node)
+			if (key != null) nodesByKey.set(key, node)
+		}
+	}
+	return nodes.map(node => ({ ...node, children: deduplicateEmailFolders(node.children) }))
+}
+
+let emailFolderRequestId = 0
+// 获取自定义文件夹列表，仅采用最新一次请求结果。
 const fetchCustomFolders = async () => {
+	const requestId = ++emailFolderRequestId
 	try {
 		const response = await request({
 			url: 'Email/GetAllContinent/GetAllContinent',
 			method: 'GET'
 		})
-		if (response.data) {
-			emailFolders.value = response.data
+		if (requestId === emailFolderRequestId && Array.isArray(response.data)) {
+			emailFolders.value = deduplicateEmailFolders(response.data)
 		}
 	} catch (error) {
 		console.error('获取文件夹列表失败:', error)
@@ -2932,7 +2959,7 @@ const resetSearchForm = () => {
 		hasAttachment: false
 	})
 
-	pageSize.value = 50
+	pageSize.value = 100
 	exitSearchModeAndRestoreList({ clearInput: true })
 }
 
@@ -3457,13 +3484,65 @@ const downloadAttachment = (id, fileName, fileUrl) => {
 	}
 }
 
-// HTML 内容样式
-const emailContentStyle = computed(() => ({
-	fontSize: '14px',
-	lineHeight: '1.6',
-	color: '#333',
-	fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
-}))
+// 允许父页面测量正文，但不允许 iframe 运行脚本或导航顶层页面。
+const emailContentFrame = ref<HTMLIFrameElement | null>(null)
+const emailFrameHeight = ref(1)
+let emailFrameResizeObserver: ResizeObserver | null = null
+let emailFrameAnimation = 0
+
+const cleanupEmailFrame = () => {
+	emailFrameResizeObserver?.disconnect()
+	emailFrameResizeObserver = null
+	cancelAnimationFrame(emailFrameAnimation)
+}
+
+const observeEmailFrame = () => {
+	cleanupEmailFrame()
+	const frame = emailContentFrame.value
+	const doc = frame?.contentDocument
+	if (!frame || !doc?.body) return
+	const updateHeight = () => {
+		cancelAnimationFrame(emailFrameAnimation)
+		emailFrameAnimation = requestAnimationFrame(() => {
+			if (emailContentFrame.value !== frame) return
+			// body 使用独立布局，避免文档视口高度导致 iframe 只能增高、不能缩小。
+			const height = Math.max(1, Math.ceil(doc.body.getBoundingClientRect().height))
+			if (emailFrameHeight.value !== height) emailFrameHeight.value = height
+		})
+	}
+	emailFrameResizeObserver = new ResizeObserver(updateHeight)
+	emailFrameResizeObserver.observe(doc.body)
+	updateHeight()
+}
+
+watch([showEmailDetail, () => currentEmail.value.content], () => {
+	cleanupEmailFrame()
+	emailFrameHeight.value = 1
+})
+onUnmounted(cleanupEmailFrame)
+
+// 邮件 HTML 在独立文档内渲染，保留正文 CSS，不把样式插入应用文档。
+// 保留正文 CSS 以兼容邮件排版，不把样式插入应用文档。
+const emailContentDocument = computed(() => {
+	const safeHtml = DOMPurify.sanitize(decodeIfEscaped(currentEmail.value.content || ''), {
+		WHOLE_DOCUMENT: true,
+		FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'base', 'link', 'meta'],
+		FORBID_ATTR: ['srcdoc']
+	})
+	const doc = new DOMParser().parseFromString(safeHtml, 'text/html')
+	doc.querySelectorAll('a').forEach(link => {
+		link.setAttribute('target', '_blank')
+		link.setAttribute('rel', 'noopener noreferrer')
+	})
+	return `<!DOCTYPE html><html><head>
+		<meta charset="utf-8">
+		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src http: https: data: blob:; style-src 'unsafe-inline'; font-src http: https: data:; base-uri 'none'; form-action 'none'">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<style>body { margin: 0; padding: 12px; font: 14px/1.6 Arial, sans-serif; color: #333; overflow-wrap: anywhere; } img { max-width: 100%; height: auto; }</style>
+		${doc.head.innerHTML}
+	<style>html { height: auto !important; min-height: 0 !important; overflow-y: hidden !important; } body { display: flow-root !important; box-sizing: border-box !important; height: auto !important; min-height: 0 !important; margin: 0 !important; }</style>
+	</head><body>${doc.body.innerHTML}</body></html>`
+})
 // #endregion
 
 // #region 邮件操作
@@ -6938,6 +7017,13 @@ watch(emailFolders, () => {
 
 .email-content-wrapper {
 	padding: 20px;
+	background: #fff;
+}
+
+.email-content-frame {
+	display: block;
+	width: 100%;
+	border: 0;
 	background: #fff;
 }
 

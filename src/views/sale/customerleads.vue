@@ -7,7 +7,7 @@
 				<el-row :gutter="15">
 					<el-col :span="12">
 						<div style="text-align: left;">
-							<el-button type="primary" @click="createNewLead" size="default">新建线索</el-button>
+							<el-button type="primary" @click="createNewLead" size="default">新建询盘</el-button>
 						</div>
 					</el-col>
 				</el-row>
@@ -16,7 +16,7 @@
 			<div class="customer-search-area">
 				<el-row :gutter="15" class="search-row">
 					<el-col :span="4">
-						<el-input v-model="clueNoInput" clearable placeholder="请输入线索编号" size="default" />
+						<el-input v-model="clueNoInput" clearable placeholder="请输入询盘编号" size="default" />
 					</el-col>
 					<el-col :span="4">
 						<el-input v-model="clueEmailInput" clearable placeholder="请输入邮箱地址" size="default" />
@@ -73,7 +73,7 @@
 					</el-col>
 					<!-- <el-col :span="4">
 						<div style="text-align: right;">
-							<el-button type="primary" @click="createNewLead" size="default">新建线索</el-button>
+							<el-button type="primary" @click="createNewLead" size="default">新建询盘</el-button>
 						</div>
 					</el-col> -->
 				</el-row>
@@ -83,22 +83,22 @@
 			<el-table class="customer-info-table" :data="CustomerLeadsTableData" style="width: 100%; table-layout: fixed;" stripe
 				:header-cell-style="{ background: '#d1d5db', color: '#333', fontWeight: 'bold' }"
 				:row-style="{ height: '20px' }" :cell-style="{ padding: '2px 0' }">
-				<el-table-column prop="id" label="线索编号" width="100">
+				<el-table-column prop="id" label="询盘编号" width="100">
 					<template #default="scope">
 						<span>{{ scope.row.id }}</span>
 						<el-tag v-if="scope.row.isDraft" type="warning" style="margin-left: 5px;"
 							size="small">草稿</el-tag>
 					</template>
 				</el-table-column>
-				<el-table-column prop="contactEmail" label="邮箱" width="180" />
 				<el-table-column prop="customerName" label="客户名称" width="150" />
 				<el-table-column prop="customerLevel" label="客户等级" width="100" />
 				<el-table-column prop="customerNation" label="国家" width="100" />
 				<el-table-column prop="contactName" label="联系人" width="130" />
-				<el-table-column prop="customerSource" label="来源" width="100" />
+				<el-table-column prop="contactEmail" label="邮箱" width="180" />
 				<el-table-column prop="involvingBusiness" label="涉及业务" width="120" />
 				<el-table-column prop="state" label="最近联系" width="100" />
-				<el-table-column prop="state" label="原跟进人" width="100" />
+				<el-table-column prop="state" label="跟进人" width="100" />
+				<el-table-column prop="customerSource" label="来源" width="100" />
 				<el-table-column prop="create_by" label="创建人" width="100" />
 				<el-table-column fixed="right" label="操作" width="260">
 					<template #default="scope">
@@ -112,7 +112,7 @@
 				style="margin-top: 10px; text-align: right;" />
 		</div>
 
-		<el-dialog :modal="false" modal-penetrable v-model="dialogFormVisible" title="新建线索" :close-on-click-modal=false
+		<el-dialog :modal="false" modal-penetrable v-model="dialogFormVisible" title="新建询盘" :close-on-click-modal=false
 			style="width: 75%;" @close="handleDialogClose">
 			<el-collapse v-model="basicInfoCollapseActive" style="margin-bottom: 20px;">
 				<el-collapse-item title="公司信息" name="companyInfo">
