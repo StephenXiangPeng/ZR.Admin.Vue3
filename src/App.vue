@@ -1,7 +1,7 @@
 <template>
   <el-config-provider :locale="locale" :size="size">
     <router-view />
-    <AiChatFloat />
+    <AiChatFloat v-if="defaultSettings.showAiAssistant" />
   </el-config-provider>
 </template>
 <script setup>

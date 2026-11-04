@@ -20,6 +20,9 @@ export default {
    */
   showSettings: false,
 
+  // 暂时隐藏所有页面的 AI 悬浮入口，恢复时改为 true。
+  showAiAssistant: false,
+
   /**
    * 是否显示顶部导航
    */
