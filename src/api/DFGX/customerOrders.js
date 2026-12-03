@@ -72,6 +72,31 @@ export function updateOrderStatus(orderId, status, operator) {
 	})
 }
 
+export function updateOrderStatuses(orderIds, status) {
+	return request({
+		url: '/dfgx/customer-orders/batch/status',
+		method: 'put',
+		params: { status },
+		data: orderIds
+	})
+}
+
+export function linkOrderCustomerAccount(orderId, customerId) {
+	return request({
+		url: `/dfgx/customer-orders/${orderId}/customer-account`,
+		method: 'put',
+		data: { customerId }
+	})
+}
+
+export function returnCustomerOrder(orderId, reason) {
+	return request({
+		url: `/dfgx/customer-orders/${orderId}/return`,
+		method: 'put',
+		data: { reason }
+	})
+}
+
 // 校验订单编号唯一性
 export function checkOrderNoUnique(orderNo, orderId) {
 	return request({

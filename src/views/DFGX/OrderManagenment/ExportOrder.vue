@@ -26,7 +26,8 @@
           <el-select v-model="searchForm.status" placeholder="Order Status" clearable @change="handleSearch">
             <el-option label="All" value=""></el-option>
             <el-option label="Pending" value="0"></el-option>
-            <el-option label="In Production" value="1"></el-option>
+            <el-option label="Production" value="1"></el-option>
+            <el-option label="Shipping" value="4"></el-option>
             <el-option label="Completed" value="2"></el-option>
             <el-option label="Cancelled" value="3"></el-option>
           </el-select>
@@ -81,10 +82,14 @@
       <template #header>
         <div class="card-header">
           <span>Order List</span>
-          <el-button type="primary" :disabled="!selectedRows.length" @click="exportSelected">
-            <el-icon><Document /></el-icon>
-            导出订单
-          </el-button>
+          <div>
+            <CustomerSalesBindings />
+            <OrderWorkbookReview @imported="getOrderList" />
+            <el-button type="primary" :disabled="!selectedRows.length" @click="exportSelected">
+              <el-icon><Document /></el-icon>
+              导出订单
+            </el-button>
+          </div>
         </div>
       </template>
 
@@ -122,6 +127,13 @@
 
         <el-table-column prop="remarks" label="Remarks" min-width="200" show-overflow-tooltip>
         </el-table-column>
+        <el-table-column v-if="orderList.some(row => row.canReturn || row.needsCustomerLink)"
+          label="操作" width="106" fixed="right">
+          <template #default="{ row }">
+            <el-button v-if="row.canReturn" link type="danger" @click="openReturnDialog(row)">退回订单</el-button>
+            <el-button v-if="row.needsCustomerLink" link type="primary" @click="linkCustomer(row)">关联客户</el-button>
+          </template>
+        </el-table-column>
       </el-table>
 
       <!-- 分页 -->
@@ -137,6 +149,22 @@
         </el-pagination>
       </div>
     </el-card>
+
+    <el-dialog v-model="returnDialogVisible" :title="'退回订单 ' + (returnTarget?.orderNo || '')"
+      width="min(500px, 92vw)" :close-on-click-modal="false" :show-close="!returningOrder"
+      :close-on-press-escape="!returningOrder">
+      <el-form label-position="top" @submit.prevent="submitReturn">
+        <el-form-item label="退回原因" required>
+          <el-input v-model="returnReason" type="textarea" :rows="4" maxlength="500" show-word-limit
+            placeholder="填写原因。确认后订单状态变为待审核。" :disabled="returningOrder" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button :disabled="returningOrder" @click="returnDialogVisible = false">取消</el-button>
+        <el-button type="danger" :disabled="!returnReason.trim()" :loading="returningOrder"
+          @click="submitReturn">确认退回</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 订单详情对话框 -->
     <el-dialog
@@ -160,7 +188,16 @@
           </el-descriptions-item>
         </el-descriptions>
 
-        <!-- Order Status Progress (仅显示 1,5,6) -->
+        <div v-if="canSeeReturnHistory && returnHistory.length" class="order-status-section">
+          <h4>退回记录</h4>
+          <el-table :data="returnHistory" max-height="240">
+            <el-table-column prop="createTime" label="时间" width="166" />
+            <el-table-column prop="operator" label="操作人" width="120" />
+            <el-table-column prop="remark" label="原因" min-width="200" />
+          </el-table>
+        </div>
+
+        <!-- Order Status Progress -->
         <div class="order-status-section">
           <h4>Order Status Progress</h4>
           <el-steps :active="getFilteredOrderStatusStep(selectedOrder.orderStatus)" finish-status="success" align-center>
@@ -247,8 +284,67 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Refresh, Document } from '@element-plus/icons-vue'
 import request from '@/utils/request'
-import { listCustomerOrders, updateOrderStatus } from '@/api/DFGX/customerOrders'
+import { listCustomerOrders, linkOrderCustomerAccount, returnCustomerOrder, updateOrderStatus } from '@/api/DFGX/customerOrders'
 import { getCompleteOrder } from '@/api/DFGX/orderManagement'
+import OrderWorkbookReview from './OrderWorkbookReview.vue'
+import CustomerSalesBindings from './CustomerSalesBindings.vue'
+import useUserStore from '@/store/modules/user'
+
+const userStore = useUserStore()
+const canReturnSelected = ref(false)
+const canSeeReturnHistory = computed(() => canReturnSelected.value || Number(userStore.userId) === 1 ||
+  userStore.roles?.includes('admin') || userStore.permissions?.includes('*:*:*'))
+
+async function linkCustomer(order: any) {
+  try {
+    const { value } = await ElMessageBox.prompt(
+      '请在「用户管理」核对原下单客户的用户编号。关联后，该客户当前绑定的业务员可以退回这笔订单。',
+      '关联历史订单 ' + order.orderNo,
+      { inputPattern: /^[1-9][0-9]*$/, inputErrorMessage: '请输入客户的用户编号', confirmButtonText: '确认关联' }
+    )
+    const result = await linkOrderCustomerAccount(order.id, value)
+    if (result.code === 200) {
+      ElMessage.success('订单已关联客户')
+      await getOrderList()
+    } else {
+      ElMessage.error(result.msg || '客户关联失败')
+    }
+  } catch {
+    // The request client displays server errors. Closing the dialog leaves the order unchanged.
+  }
+}
+const returnTarget = ref<any>(null)
+const returnReason = ref('')
+const returnDialogVisible = ref(false)
+const returningOrder = ref(false)
+const returnHistory = ref<any[]>([])
+
+function openReturnDialog(order: any) {
+  returnTarget.value = order
+  returnReason.value = ''
+  returnDialogVisible.value = true
+}
+
+async function submitReturn() {
+  const reason = returnReason.value.trim()
+  if (!returnTarget.value || !reason || returningOrder.value) return
+
+  returningOrder.value = true
+  try {
+    const result = await returnCustomerOrder(returnTarget.value.id, reason)
+    if (result.code !== 200) {
+      ElMessage.error(result.msg || '订单退回失败')
+      return
+    }
+    returnDialogVisible.value = false
+    ElMessage.success('订单已退回待审核')
+    await getOrderList()
+  } catch {
+    // The request client displays the error.
+  } finally {
+    returningOrder.value = false
+  }
+}
 
 // 搜索表单
 const searchForm = reactive({
@@ -285,11 +381,10 @@ const orderList = ref<any[]>([])
 // 订单状态选项 (optionType = 16, value = 1-6)
 const orderStatusOptions = ref([
   { value: 1, label: 'ORDER CREATED' },
-  { value: 5, label: 'FINISHED' },
+  { value: 3, label: 'IN PRODUCTION' },
   { value: 6, label: 'SHIPPED' }
 ])
 
-// 仅显示 1、5、6 阶段
 const filteredOrderStatusOptions = computed(() => orderStatusOptions.value)
 
 // 获取订单列表
@@ -299,7 +394,8 @@ const getOrderList = async () => {
     const params = {
       pageNum: pagination.currentPage,
       pageSize: pagination.pageSize,
-      ...searchForm
+      ...searchForm,
+      includeReturnAccess: true
     }
     const response: any = await listCustomerOrders(params)
     if (response.data && response.code == 200) {
@@ -320,7 +416,8 @@ const getOrderList = async () => {
 const getStatusName = (status: string) => {
   const statuses: Record<string, string> = {
     '0': 'Pending',
-    '1': 'In Production',
+    '1': 'Production',
+    '4': 'Shipping',
     '2': 'Completed',
     '3': 'Cancelled'
   }
@@ -333,7 +430,8 @@ const getStatusType = (status: string) => {
     '0': 'warning',
     '1': 'primary',
     '2': 'success',
-    '3': 'danger'
+    '3': 'danger',
+    '4': 'success'
   }
   return types[status] || 'info'
 }
@@ -395,10 +493,14 @@ const viewOrderDetail = async (order: any) => {
   try {
     loading.value = true
     selectedOrder.value = order
+    canReturnSelected.value = order.canReturn === true
+    returnHistory.value = []
     const response: any = await getCompleteOrder(order.id)
     if (response.data && response.code == 200) {
       selectedOrder.value = response.data.order
       orderDetails.value = response.data.orderDetails || []
+      returnHistory.value = (response.data.statusHistory || [])
+        .filter((entry: any) => (entry.statusName ?? entry.status_name) === '订单退回').reverse()
     } else {
       ElMessage.error(response.data?.msg || 'Failed to get order details')
     }
@@ -417,12 +519,12 @@ const handleCloseDetail = () => {
   selectedOrder.value = null
 }
 
-// 获取订单状态步骤（仅 1,5,6）
+// 获取订单状态步骤
 const getFilteredOrderStatusStep = (orderStatus: string | number) => {
   if (!orderStatus) return 0
   const statusValue = parseInt(orderStatus.toString())
   if (statusValue >= 6) return 2 // SHIPPED
-  if (statusValue >= 5) return 1 // FINISHED
+  if (statusValue >= 3) return 1 // IN PRODUCTION
   return 0 // ORDER CREATED
 }
 

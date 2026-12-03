@@ -39,7 +39,8 @@
           <el-select v-model="searchForm.status" placeholder="Order Status" clearable @change="handleSearch">
             <el-option label="All" value=""></el-option>
             <el-option label="Pending" value="0"></el-option>
-            <el-option label="In Production" value="1"></el-option>
+            <el-option label="Production" value="1"></el-option>
+            <el-option label="Shipping" value="4"></el-option>
             <el-option label="Completed" value="2"></el-option>
             <el-option label="Cancelled" value="3"></el-option>
           </el-select>
@@ -94,14 +95,22 @@
       <template #header>
         <div class="card-header">
           <span>Order List</span>
-          <el-button type="primary" @click="goToPlaceOrder">
-            <el-icon><Plus /></el-icon>
-            New Order
-          </el-button>
+          <div>
+            <el-button v-if="canUpdateStatus" :disabled="!selectedOrders.length || loading"
+              @click="openStatusDialog(selectedOrders)">
+              Change Status ({{ selectedOrders.length }})
+            </el-button>
+            <el-button type="primary" @click="goToPlaceOrder">
+              <el-icon><Plus /></el-icon>
+              New Order
+            </el-button>
+          </div>
         </div>
       </template>
       
-      <el-table :data="orderList" v-loading="loading" stripe>
+      <el-table :data="orderList" v-loading="loading" row-key="id" stripe
+        @selection-change="selectedOrders = $event">
+        <el-table-column v-if="canUpdateStatus" type="selection" width="55" fixed="left" />
         <el-table-column prop="orderNo" label="Order No." width="150" fixed="left">
           <template #default="{ row }">
             <el-link type="primary" @click="viewOrderDetail(row)">
@@ -141,15 +150,18 @@
             <el-button type="primary" size="small" @click="viewOrderDetail(row)">
               View Details
             </el-button>
-            <el-button 
-              v-if="row.status === '1'" 
+            <el-button v-if="canUpdateStatus" size="small" @click="openStatusDialog([row])">
+              Change Status
+            </el-button>
+            <el-button
+              v-if="!canUpdateStatus && row.status === '1'"
               type="success" 
               size="small" 
               @click="completeOrder(row)">
               Complete Order
             </el-button>
             <el-button 
-              v-if="['0', '1'].includes(row.status)" 
+              v-if="!canUpdateStatus && ['0', '1'].includes(row.status)"
               type="danger" 
               size="small" 
               @click="cancelOrder(row)">
@@ -172,6 +184,22 @@
         </el-pagination>
       </div>
     </el-card>
+
+    <el-dialog v-model="statusDialogVisible" title="Change Order Status" width="420px"
+      :close-on-click-modal="!savingStatus" :close-on-press-escape="!savingStatus" :show-close="!savingStatus">
+      <el-form label-position="top">
+        <el-form-item :label="'New status for ' + statusOrderIds.length + ' selected order(s)'">
+          <el-select v-model="targetStatus" placeholder="Select status" :disabled="savingStatus">
+            <el-option v-for="status in editableStatuses" :key="status.value" v-bind="status" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button :disabled="savingStatus" @click="statusDialogVisible = false">Cancel</el-button>
+        <el-button type="primary" :loading="savingStatus" :disabled="targetStatus === ''"
+          @click="saveOrderStatuses">Save</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 订单详情对话框 -->
     <el-dialog
@@ -367,7 +395,7 @@
               :key="index"
               :timestamp="formatDate(history.createTime)"
               :type="getStatusType(history.status)">
-              {{ history.statusName }} - {{ history.operator }}
+              {{ history.status === '4' ? getStatusName(history.status) : history.statusName }} - {{ history.operator }}
             </el-timeline-item>
           </el-timeline>
         </div>
@@ -387,7 +415,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Refresh, Plus, Document } from '@element-plus/icons-vue'
 import request from '@/utils/request' // 使用统一封装的 request
-import { listCustomerOrders, getCustomerOrder, updateOrderStatus, delCustomerOrder } from '@/api/DFGX/customerOrders'
+import { listCustomerOrders, getCustomerOrder, updateOrderStatus, updateOrderStatuses, delCustomerOrder } from '@/api/DFGX/customerOrders'
 import { getOrderDetailsByOrderId } from '@/api/DFGX/orderDetails'
 import { getOrderStatusHistoryByOrderId, recordOrderStatusChange } from '@/api/DFGX/orderStatusHistory'
 import { getCompleteOrder } from '@/api/DFGX/orderManagement'
@@ -396,6 +424,44 @@ import useUserStore from '@/store/modules/user'
 
 const router = useRouter()
 const userStore = useUserStore()
+const canUpdateStatus = computed(() => (userStore.userInfo as any)?.userName === 'admin')
+const editableStatuses = [
+  { value: '0', label: 'Pending' },
+  { value: '1', label: 'Production' },
+  { value: '4', label: 'Shipping' }
+]
+const selectedOrders = ref<any[]>([])
+const statusOrderIds = ref<(string | number)[]>([])
+const statusDialogVisible = ref(false)
+const targetStatus = ref('')
+const savingStatus = ref(false)
+
+const openStatusDialog = (orders: any[]) => {
+  statusOrderIds.value = orders.map(order => order.id)
+  targetStatus.value = ''
+  statusDialogVisible.value = true
+}
+
+const saveOrderStatuses = async () => {
+  if (savingStatus.value || targetStatus.value === '') return
+
+  savingStatus.value = true
+  try {
+    const response: any = await updateOrderStatuses(statusOrderIds.value, targetStatus.value)
+    if (response.code !== 200) {
+      ElMessage.error(response.msg || 'Failed to update order status')
+      return
+    }
+
+    statusDialogVisible.value = false
+    ElMessage.success('Order status updated')
+    await getOrderList()
+  } catch {
+    // The request client displays the server error.
+  } finally {
+    savingStatus.value = false
+  }
+}
 
 // 搜索表单
 const searchForm = reactive({
@@ -453,8 +519,8 @@ const orderStatusOptions = ref([
   { value: 6, label: 'SHIPPED' }
 ])
 
-// 仅显示 1、5、6 阶段
-const filteredOrderStatusValues = [1, 5, 6]
+// 显示待审核、生产中和发货三个阶段
+const filteredOrderStatusValues = [1, 3, 6]
 const filteredOrderStatusOptions = computed(() =>
   orderStatusOptions.value.filter(o => filteredOrderStatusValues.includes(o.value))
 )
@@ -545,8 +611,7 @@ const getFrameTypeName = (type: string) => {
 // 获取状态名称
 const getStatusName = (status: string) => {
   const statuses: Record<string, string> = {
-    '0': 'Pending',
-    '1': 'In Production',
+    ...Object.fromEntries(editableStatuses.map(({ value, label }) => [value, label])),
     '2': 'Completed',
     '3': 'Cancelled'
   }
@@ -559,7 +624,8 @@ const getStatusType = (status: string) => {
     '0': 'warning',
     '1': 'primary',
     '2': 'success',
-    '3': 'danger'
+    '3': 'danger',
+    '4': 'success'
   }
   return types[status] || 'info'
 }
@@ -644,7 +710,7 @@ const getFilteredOrderStatusStep = (orderStatus: string | number) => {
   if (!orderStatus) return 0
   const statusValue = parseInt(orderStatus.toString())
   if (statusValue >= 6) return 2 // SHIPPED
-  if (statusValue >= 5) return 1 // FINISHED
+  if (statusValue >= 3) return 1 // IN PRODUCTION
   return 0 // ORDER CREATED（包括 1-4 均视作第一步进行中）
 }
 

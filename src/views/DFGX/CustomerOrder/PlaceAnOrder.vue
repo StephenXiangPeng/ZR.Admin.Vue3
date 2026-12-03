@@ -1,6 +1,7 @@
 <template>
   <div class="order-container">
     <div class="order-header">
+      <OrderWorkbookUpload />
     </div>
     
     <div class="order-form" v-loading="loadingOptions" element-loading-text="正在加载选项数据...">
@@ -604,6 +605,7 @@ import { createCompleteOrder } from '@/api/DFGX/orderManagement'
 import { getMaterialByIndexID, getDesignByMaterialID, getModelByDesignID } from '@/api/DFGX/priceManagement'
 import useUserStore from '@/store/modules/user'
 import OrderFileUpload from '@/components/OrderFileUpload/index.vue'
+import OrderWorkbookUpload from './OrderWorkbookUpload.vue'
 
 const router = useRouter()
 const { proxy } = getCurrentInstance()

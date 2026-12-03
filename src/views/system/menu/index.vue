@@ -44,31 +44,24 @@
       <right-toolbar v-model:showSearch="showSearch" @queryTable="getList" :columns="columns"></right-toolbar>
     </el-row>
 
-    <vxe-table
-      :height="tableHeight"
-      show-overflow
-      ref="listRef"
+    <el-table
+      :key="isExpandAll"
+      v-loading="loading"
+      :max-height="tableHeight"
+      :data="menuList"
+      :default-expand-all="isExpandAll"
+      row-key="menuId"
       size="small"
-      :loading="loading"
-      :column-config="{ resizable: true }"
-      :tree-config="{
-        parentField: 'parentId',
-        reserve: true
-      }"
-      :row-config="{
-        keyField: 'menuId'
-      }"
-      :border="true"
-      :scroll-y="{ enabled: true, gt: 20 }"
-      :data="menuList">
-      <vxe-column field="menuName" :title="$t('m.menuName')" tree-node width="160"> </vxe-column>
-      <vxe-column field="menuId" :title="$t('m.menuid')" width="90"></vxe-column>
-      <vxe-column field="icon" :title="$t('m.icon')" align="center" width="80">
+      border
+      show-overflow-tooltip>
+      <el-table-column prop="menuName" :label="$t('m.menuName')" min-width="220"> </el-table-column>
+      <el-table-column prop="menuId" :label="$t('m.menuid')" width="90"></el-table-column>
+      <el-table-column prop="icon" :label="$t('m.icon')" align="center" width="80">
         <template #default="{ row }">
           <svg-icon :name="row.icon"></svg-icon>
         </template>
-      </vxe-column>
-      <vxe-column field="menuType" :title="$t('m.menuType')" align="center" width="80">
+      </el-table-column>
+      <el-table-column prop="menuType" :label="$t('m.menuType')" align="center" width="80">
         <template #default="scope">
           <el-tag :disable-transitions="true" type="danger" v-if="scope.row.menuType == 'M' && scope.row.isFrame == 1">{{ $t('m.link') }}</el-tag>
           <el-tag :disable-transitions="true" v-else-if="scope.row.menuType == 'C'">{{ $t('m.menu') }}</el-tag>
@@ -76,37 +69,37 @@
           <el-tag :disable-transitions="true" type="warning" v-else-if="scope.row.menuType == 'F'">{{ $t('m.button') }}</el-tag>
           <el-tag :disable-transitions="true" type="danger" v-else-if="scope.row.menuType == 'L'">{{ $t('m.link') }}</el-tag>
         </template>
-      </vxe-column>
-      <vxe-column field="orderNum" :title="$t('m.sort')" width="110" sortable align="center" v-if="columns.showColumn('orderNum')">
+      </el-table-column>
+      <el-table-column prop="orderNum" :label="$t('m.sort')" width="110" sortable align="center" v-if="columns.showColumn('orderNum')">
         <template #default="scope">
-          <span v-show="editIndex != scope.row.menuId" @click="editCurrRow(scope.row.menuId)">{{ scope.row.orderNum }}</span>
           <el-input
-            :ref="setColumnsRef"
-            v-show="editIndex == scope.row.menuId"
+            v-if="editIndex === scope.row.menuId"
+            ref="sortInput"
             v-model="scope.row.orderNum"
-            @blur="handleChangeSort(scope.row)"></el-input>
+            @blur="handleChangeSort(scope.row)" />
+          <span v-else @click="editCurrRow(scope.row.menuId)">{{ scope.row.orderNum }}</span>
         </template>
-      </vxe-column>
-      <vxe-column field="perms" :title="$t('m.authorityID')" show-overflow="title"></vxe-column>
-      <vxe-column field="path" :title="$t('m.routePath')" show-overflow v-if="columns.showColumn('path')"></vxe-column>
-      <vxe-column field="component" :title="$t('m.componentPath')" show-overflow></vxe-column>
-      <vxe-column field="visible" :title="$t('m.isShow')" width="90" align="center">
+      </el-table-column>
+      <el-table-column prop="perms" min-width="160" :label="$t('m.authorityID')"></el-table-column>
+      <el-table-column prop="path" :label="$t('m.routePath')" v-if="columns.showColumn('path')"></el-table-column>
+      <el-table-column prop="component" :label="$t('m.componentPath')"></el-table-column>
+      <el-table-column prop="visible" :label="$t('m.isShow')" width="90" align="center">
         <template #default="scope">
           <dict-tag :options="options.sys_show_hide" :value="scope.row.visible" />
         </template>
-      </vxe-column>
-      <vxe-column field="status" :title="$t('m.menuState')" width="80" align="center">
+      </el-table-column>
+      <el-table-column prop="status" :label="$t('m.menuState')" width="80" align="center">
         <template #default="scope">
           <dict-tag :options="options.sys_normal_disable" :value="scope.row.status" />
         </template>
-      </vxe-column>
-      <vxe-column field="query" :title="$t('m.route_query')" show-overflow align="center" v-if="columns.showColumn('query')"> </vxe-column>
-      <vxe-column :title="$t('common.addTime')" align="center" field="createTime" show-overflow v-if="columns.showColumn('createTime')">
+      </el-table-column>
+      <el-table-column prop="query" :label="$t('m.route_query')" align="center" v-if="columns.showColumn('query')"> </el-table-column>
+      <el-table-column :label="$t('common.addTime')" align="center" prop="createTime" v-if="columns.showColumn('createTime')">
         <template #default="scope">
           <span>{{ parseTime(scope.row.createTime) }}</span>
         </template>
-      </vxe-column>
-      <vxe-column :title="$t('btn.operate')" align="center" width="140">
+      </el-table-column>
+      <el-table-column :label="$t('btn.operate')" align="center" width="140">
         <template #default="scope">
           <el-button-group>
             <el-button text size="small" icon="Plus" @click="handleAdd(scope.row)" v-hasPermi="['system:menu:add']"></el-button>
@@ -136,14 +129,15 @@
             </el-dropdown>
           </el-button-group>
         </template>
-      </vxe-column>
-    </vxe-table>
+      </el-table-column>
+    </el-table>
 
     <menuForm ref="menuFormRef" :options="options" :menuOptions="menuOptions" @success="refreshMenu"></menuForm>
   </div>
 </template>
 
 <script setup name="sysmenu">
+import { nextTick, shallowRef } from 'vue'
 import { delMenu, listMenu, changeMenuSort as changeSort, delAllMenu } from '@/api/system/menu'
 
 import menuForm from '@/views/components/form/menuForm.vue'
@@ -159,7 +153,6 @@ const menuOptions = ref([])
 const menuQueryOptions = ref([])
 const isExpandAll = ref(false)
 
-const listRef = ref(null)
 const state = reactive({
   form: {},
   queryParams: {
@@ -194,23 +187,20 @@ const columns = ref([
   { label: `排序`, visible: true, prop: 'orderNum' }
 ])
 
-const tableHeight = ref(document.documentElement.scrollHeight - 245 + 'px')
+const tableHeight = 'calc(100vh - 245px)'
 
 /** 查询菜单列表 */
-function getList(type) {
+async function getList() {
   loading.value = true
-  if (queryParams.value.parentId != undefined || queryParams.value.menuName != undefined) {
-    queryParams.value.menuTypeIds = ''
-  } else {
-    queryParams.value.menuTypeIds = 'M,C,F,L'
-  }
-  listMenu(queryParams.value).then((response) => {
-    menuList.value = response.data
-    if (type == 1) {
-      menuQueryOptions.value = response.data
-    }
+  const hasQuery = queryParams.value.parentId != null || Boolean(queryParams.value.menuName)
+  try {
+    const response = await listMenu({ ...queryParams.value, menuTypeIds: hasQuery ? '' : 'M,C,F,L' })
+    menuList.value = response.data ?? []
+  } catch {
+    // The request client displays errors.
+  } finally {
     loading.value = false
-  })
+  }
 }
 /** 查询菜单下拉树结构 */
 function getTreeselect() {
@@ -234,19 +224,7 @@ function handleAdd(row) {
 }
 /** 展开/折叠操作 */
 function toggleExpandAll() {
-  // refreshTable.value = false
   isExpandAll.value = !isExpandAll.value
-  // nextTick(() => {
-  //   refreshTable.value = true
-  // })
-  const $table = listRef.value
-  if ($table) {
-    if (isExpandAll.value) {
-      $table.setAllTreeExpand(true)
-    } else {
-      $table.clearTreeExpand()
-    }
-  }
 }
 
 /** 修改按钮操作 */
@@ -281,21 +259,13 @@ function handleDeleteAll(row) {
     })
 }
 // ******************自定义编辑 start **********************
-// 动态ref设置值
-const columnRefs = ref([])
-const setColumnsRef = (el) => {
-  if (el) {
-    columnRefs.value.push(el)
-  }
-}
+const sortInput = shallowRef(null)
 const editIndex = ref(-1)
 // 显示编辑排序
-function editCurrRow(rowId) {
+async function editCurrRow(rowId) {
   editIndex.value = rowId
-
-  setTimeout(() => {
-    columnRefs.value[rowId].focus()
-  }, 100)
+  await nextTick()
+  sortInput.value?.focus()
 }
 // 保存排序
 function handleChangeSort(info) {
