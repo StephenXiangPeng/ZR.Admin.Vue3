@@ -54,7 +54,7 @@
             </el-table-column>
             <el-table-column label="原表来源列" min-width="230">
               <template #default="{ row }">
-                <el-select v-model="mapping[row.key]" clearable filterable placeholder="选择来源列" :disabled="busy"
+                <el-select v-model="mapping[row.key]" :multiple="pairedField(row.key)" :multiple-limit="2" clearable filterable placeholder="选择来源列" :disabled="busy"
                   @change="fieldChanged(row.key)">
                   <el-option v-for="column in availableColumns" :key="column.index" :value="column.index"
                     :label="column.caption" />
@@ -213,7 +213,7 @@ const rowVisible = ref(false)
 const rowDraft = ref({})
 const draftOriginals = ref({})
 const currentLine = ref(0)
-const summaryKeys = ['Refractive_index', 'Material', 'Design_name', 'Channel', 'Coating', 'Right_eye_sph', 'Left_eye_sph', 'Right_eye_quantity', 'Left_eye_quantity']
+const summaryKeys = ['Size_a', 'Color', 'Refractive_index', 'Material', 'Design_name', 'Channel', 'Coating', 'Right_eye_sph', 'Left_eye_sph', 'Right_eye_quantity', 'Left_eye_quantity']
 
 const normalize = value => String(value ?? '').normalize('NFKC').trim().toLowerCase()
 const headerKey = value => normalize(value).replace(/[\s_./()-]+/g, '')
@@ -223,12 +223,17 @@ const columnLetter = index => {
   const suffix = String.fromCharCode(65 + index % 26)
   return index < 26 ? suffix : columnLetter(Math.floor(index / 26) - 1) + suffix
 }
-const hasColumn = key => Number.isInteger(mapping.value[key]) && mapping.value[key] >= 0
+const pairedField = key => key === 'Size_a' || key === 'Color'
+const sourceIndexes = key => [mapping.value[key]].flat().filter(index => Number.isInteger(index) && index >= 0)
+const hasColumn = key => sourceIndexes(key).length > 0
 const multiple = field => [3, 12].includes(field.optionType)
 const serialize = value => Array.isArray(value) ? value.join(',') : (value ?? '')
 const selectValue = (field, value) => multiple(field) ? (value ? String(value).split(',') : []) : (value ?? '')
 const optionsFor = field => options.value.filter(option => option.optionType === field.optionType)
-const rawValue = (line, key) => hasColumn(key) ? sourceRows.value[line - 1]?.[mapping.value[key]] ?? '' : ''
+function rawValue(line, key) {
+  const row = sourceRows.value[line - 1]
+  return sourceIndexes(key).map(index => row?.[index]?.trim()).filter(Boolean).join('-')
+}
 
 function columnsAt(line, doubleHeader) {
   const first = sourceRows.value[line - 1] ?? []
@@ -242,8 +247,9 @@ function columnsAt(line, doubleHeader) {
   })
 }
 const availableColumns = computed(() => columnsAt(header.value, twoHeaders.value))
+const mappedIndexes = computed(() => new Set(Object.values(mapping.value).flat()))
 const unmappedColumns = computed(() => availableColumns.value.filter(column => {
-  if (Object.values(mapping.value).includes(column.index)) return false
+  if (mappedIndexes.value.has(column.index)) return false
   return sourceRows.value.slice(start.value - 1).some(row => row[column.index]?.trim())
 }))
 
@@ -262,7 +268,17 @@ function guessColumns(columns) {
     if (!matches.length && field.quantity) {
       matches = columns.filter(column => ['quatity', 'quantity'].includes(headerKey(column.name)))
     }
-    if (matches.length === 1) found[field.key] = matches[0].index
+    if (pairedField(field.key)) {
+      const headers = field.key === 'Size_a' ? ['a', 'dbl'] : ['color1', 'color2']
+      const pair = headers.map(name => columns.filter(column => headerKey(column.name) === name))
+      if (pair.every(group => group.length === 1)) {
+        found[field.key] = pair.map(group => group[0].index)
+      } else if (matches.length === 1) {
+        found[field.key] = [matches[0].index]
+      }
+    } else if (matches.length === 1) {
+      found[field.key] = matches[0].index
+    }
   }
   return found
 }
