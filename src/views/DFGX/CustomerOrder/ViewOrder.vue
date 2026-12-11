@@ -251,7 +251,7 @@
         </div>
         
         <!-- Lens Information -->
-        <div v-if="selectedOrder.dia || selectedOrder.refractiveIndex || selectedOrder.designName || selectedOrder.material || selectedOrder.channel || selectedOrder.coating || selectedOrder.color || selectedOrder.tintPercentageTop || selectedOrder.tintPercentageBottom" class="lens-info-section">
+        <div v-if="selectedOrder.dia || selectedOrder.refractiveIndexValue || selectedOrder.designNameText || selectedOrder.materialName || selectedOrder.channelName || selectedOrder.coatingName || selectedOrder.tintingName || selectedOrder.colorName || selectedOrder.refractiveIndex || selectedOrder.designName || selectedOrder.material || selectedOrder.channel || selectedOrder.coating || selectedOrder.color || selectedOrder.tintPercentageTop || selectedOrder.tintPercentageBottom" class="lens-info-section">
           <h4>Lens Information</h4>
           <el-descriptions :column="2" border>
             <el-descriptions-item label="Dia">{{ selectedOrder.dia || 'None' }}</el-descriptions-item>
@@ -291,7 +291,7 @@
               <el-descriptions-item label="PH">{{ selectedOrder.rightEyePh || 'None' }}</el-descriptions-item>
               <el-descriptions-item label="NEAR PD">{{ selectedOrder.rightEyeNearPd || 'None' }}</el-descriptions-item>
               <el-descriptions-item label="DISTANCE PD">{{ selectedOrder.rightEyeDistancePd || 'None' }}</el-descriptions-item>
-              <el-descriptions-item label="QUANTITY">{{ selectedOrder.rightEyeQuantity || '1' }}</el-descriptions-item>
+              <el-descriptions-item label="QUANTITY">{{ selectedOrder.rightEyeQuantity ?? '1' }}</el-descriptions-item>
             </el-descriptions>
           </div>
           <div class="eye-params">
@@ -307,7 +307,7 @@
               <el-descriptions-item label="PH">{{ selectedOrder.leftEyePh || 'None' }}</el-descriptions-item>
               <el-descriptions-item label="NEAR PD">{{ selectedOrder.leftEyeNearPd || 'None' }}</el-descriptions-item>
               <el-descriptions-item label="DISTANCE PD">{{ selectedOrder.leftEyeDistancePd || 'None' }}</el-descriptions-item>
-              <el-descriptions-item label="QUANTITY">{{ selectedOrder.leftEyeQuantity || '1' }}</el-descriptions-item>
+              <el-descriptions-item label="QUANTITY">{{ selectedOrder.leftEyeQuantity ?? '1' }}</el-descriptions-item>
             </el-descriptions>
           </div>
         </div>
@@ -323,14 +323,16 @@
             <el-table-column prop="channelName" label="Corridor" width="100"></el-table-column>
             <el-table-column prop="coatingName" label="Coating" width="120"></el-table-column>
             <el-table-column prop="tintingName" label="Tinting" width="120"></el-table-column>
+            <el-table-column prop="colorName" label="Color" width="120" />
+            <el-table-column prop="remarksType" label="Remarks Type" width="120" />
             <el-table-column prop="lenticularName" label="Lenticular" width="120"></el-table-column>
             <el-table-column prop="frameType" label="Frame Type" width="100"></el-table-column>
             <el-table-column label="Quantity" width="120" align="center">
               <template #default="{ row }">
                 <div class="quantity-info">
-                  <div>Left: {{ row.leftEyeQuantity || 1 }}</div>
-                  <div>Right: {{ row.rightEyeQuantity || 1 }}</div>
-                  <div>Total: {{ row.quantity || (row.leftEyeQuantity || 1) + (row.rightEyeQuantity || 1) }}</div>
+                  <div>Left: {{ row.leftEyeQuantity ?? 1 }}</div>
+                  <div>Right: {{ row.rightEyeQuantity ?? 1 }}</div>
+                  <div>Total: {{ row.quantity || (row.leftEyeQuantity ?? 1) + (row.rightEyeQuantity ?? 1) }}</div>
                 </div>
               </template>
             </el-table-column>
@@ -685,7 +687,17 @@ const viewOrderDetail = async (order: any) => {
     const response: any = await getCompleteOrder(order.id)
     if (response.data && response.code == 200) {
       selectedOrder.value = response.data.order
-      orderDetails.value = response.data.orderDetails || []
+      const details = response.data.orderDetails || []
+      orderDetails.value = details.map((detail: Record<string, any>) => {
+        const parent = details.length === 1 ? response.data.order : {}
+        const row = { ...detail }
+        for (const key of ['dia', 'refractiveIndexValue', 'designNameText', 'materialName', 'channelName',
+          'coatingName', 'tintingName', 'lenticularName', 'frameType', 'colorName', 'remarksType']) {
+          const legacy = key.replace(/[A-Z]/g, letter => '_' + letter.toLowerCase())
+          row[key] = detail[key] || detail[legacy] || parent?.[key] || '—'
+        }
+        return row
+      })
       statusHistory.value = response.data.statusHistory || []
     } else {
       ElMessage.error(response.data?.msg || 'Failed to get order details')

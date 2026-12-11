@@ -127,7 +127,7 @@
             <el-table-column prop="line" label="Excel 行" width="90" />
             <el-table-column prop="values.Order_no" label="订单号" min-width="145" show-overflow-tooltip />
             <el-table-column v-for="key in summaryKeys" :key="key" :label="fieldByKey[key]?.label" min-width="95">
-              <template #default="{ row }">{{ display(fieldByKey[key], row.values[key]) }}</template>
+              <template #default="{ row }">{{ row.rawOptions[key] ?? display(fieldByKey[key], row.values[key]) }}</template>
             </el-table-column>
             <el-table-column label="操作" width="80" fixed="right">
               <template #default="{ row }">
@@ -139,6 +139,7 @@
       </el-tabs>
     </div>
     <template #footer>
+      <div v-if="precheckBlocker" class="import-blocker" role="status">{{ precheckBlocker }}</div>
       <span class="import-muted">选中 {{ selected.length }} / {{ preview.length }} 行</span>
       <el-button :disabled="!ready || busy" @click="validate">预检</el-button>
       <el-button type="primary" :loading="busy" :disabled="!ready || !validated" @click="commit">
@@ -155,7 +156,7 @@
       </el-table-column>
       <el-table-column label="订单值" min-width="230">
         <template #default="{ row }">
-          <el-select v-if="row.optionType" :model-value="selectValue(row, rowDraft[row.key])"
+          <el-select v-if="row.optionType" :placeholder="draftOriginals[row.key] || '请选择'" :model-value="selectValue(row, rowDraft[row.key])"
             :multiple="multiple(row)" clearable filterable @change="value => rowDraft[row.key] = serialize(value)">
             <el-option v-for="option in optionsFor(row)" :key="option.optionValue"
               :value="String(option.optionValue)" :label="option.optionName" />
@@ -210,8 +211,9 @@ const validated = ref(false)
 const tab = ref('fields')
 const rowVisible = ref(false)
 const rowDraft = ref({})
+const draftOriginals = ref({})
 const currentLine = ref(0)
-const summaryKeys = ['Refractive_index', 'Material', 'Design_name', 'Channel', 'Coating', 'Right_eye_sph', 'Left_eye_sph']
+const summaryKeys = ['Refractive_index', 'Material', 'Design_name', 'Channel', 'Coating', 'Right_eye_sph', 'Left_eye_sph', 'Right_eye_quantity', 'Left_eye_quantity']
 
 const normalize = value => String(value ?? '').normalize('NFKC').trim().toLowerCase()
 const headerKey = value => normalize(value).replace(/[\s_./()-]+/g, '')
@@ -249,7 +251,17 @@ function guessColumns(columns) {
   const found = {}
   for (const field of fields.value) {
     const names = new Set(field.aliases.map(headerKey))
-    const matches = columns.filter(column => names.has(headerKey(column.name)))
+    let matches = columns.filter(column => names.has(headerKey(column.name)))
+    if (field.key === 'Material') {
+      const preferred = matches.filter(column => headerKey(column.name) !== 'lensmaterial')
+      if (preferred.length) matches = preferred
+    }
+    if (!matches.length && field.key === 'Channel') {
+      matches = columns.filter(column => headerKey(column.name) === 'lenstype')
+    }
+    if (!matches.length && field.quantity) {
+      matches = columns.filter(column => ['quatity', 'quantity'].includes(headerKey(column.name)))
+    }
     if (matches.length === 1) found[field.key] = matches[0].index
   }
   return found
@@ -281,16 +293,23 @@ const preview = computed(() => {
     const line = start.value + offset
     const values = {}
     const problems = []
+    const rawOptions = {}
     for (const field of fields.value) {
-      const raw = rawValue(line, field.key)
+      let raw = rawValue(line, field.key).trim()
+      if (field.key === 'Channel' && raw && headerKey(availableColumns.value[mapping.value.Channel]?.name) === 'lenstype') {
+        const height = raw.match(/FH\s*(\d+)/i)
+        raw = height ? 'FH' + height[1] : '0'
+      }
       const assigned = overrides.value[line]?.[field.key] ?? (defaults.value[field.key] || undefined)
       const value = assigned ?? (field.optionType ? matchOption(field, raw) : raw)
       values[field.key] = value ?? ''
-      if (!value && (field.required || (field.optionType && raw && assigned === undefined))) {
+      if (!value && field.optionType && raw && assigned === undefined) {
+        rawOptions[field.key] = raw
+      } else if (!value && field.required) {
         problems.push({ field, raw, message: raw ? '原值未匹配到系统选项' : '缺少必填值' })
       }
     }
-    return [{ line, values, problems }]
+    return [{ line, values, rawOptions, problems }]
   })
 })
 
@@ -311,8 +330,16 @@ const issues = computed(() => {
   }
   return [...groups.values()]
 })
-const ready = computed(() => !loading.value && selected.value.length > 0 && !issues.value.length &&
-  (!unmappedColumns.value.length || acknowledged.value))
+const precheckBlocker = computed(() => {
+  if (loading.value) return '正在读取表格，请稍候'
+  if (!selected.value.length) return '请在「订单预览」勾选至少一行，并核对数据起始行'
+  if (issues.value.length) return '请先处理「待确认」中的项目'
+  if (unmappedColumns.value.length && !acknowledged.value) {
+    return '请到「字段匹配」底部核对未映射列，并勾选「已核对以下未映射列」'
+  }
+  return ''
+})
+const ready = computed(() => !precheckBlocker.value)
 
 watch([mapping, defaults, overrides, excluded, start, acknowledged], () => {
   validated.value = false
@@ -447,6 +474,7 @@ function toggleRow(line, included) {
 function editRow(row) {
   currentLine.value = row.line
   rowDraft.value = { ...row.values }
+  draftOriginals.value = row.rawOptions
   rowVisible.value = true
 }
 
@@ -461,7 +489,7 @@ async function submit(validateOnly) {
   if (!ready.value || busy.value) return
   busy.value = true
   try {
-    const rows = selected.value.map(({ line, values }) => ({ line, values }))
+    const rows = selected.value.map(({ line, values, rawOptions }) => ({ line, values, rawOptions }))
     const result = await confirmOrderWorkbook(batch.value.id, sheet.value, rows, validateOnly)
     if (result.code !== 200) return ElMessage.error(result.msg || '订单处理失败')
     serverIssues.value = result.data.errors ?? []
@@ -490,7 +518,11 @@ const validate = () => submit(true)
 async function commit() {
   if (!validated.value || busy.value) return
   try {
-    await ElMessageBox.confirm('将生成 ' + selected.value.length + ' 张待审核订单，确认提交？', '生成订单', {
+    const unpriced = selected.value.filter(row => Object.keys(row.rawOptions).some(key =>
+      [2, 3, 4, 5, 13, 14, 18].includes(fieldByKey.value[key].optionType)))
+    const warning = unpriced.length ? 'Excel 第 ' + unpriced.slice(0, 10).map(row => row.line).join('、') +
+      ' 行等共 ' + unpriced.length + ' 张订单存在未匹配的计价项，将保留原文，仅累计已匹配项的价格。' : ''
+    await ElMessageBox.confirm(warning + '将生成 ' + selected.value.length + ' 张待审核订单，确认提交？', '生成订单', {
       confirmButtonText: '确认生成', cancelButtonText: '返回核对', type: 'warning'
     })
   } catch {
@@ -502,5 +534,6 @@ async function commit() {
 
 <style scoped>
 .import-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
+.import-blocker { color: var(--el-color-warning-dark-2); margin-bottom: 8px; }
 .import-muted { color: var(--el-text-color-secondary); font-size: 13px; margin: 0 12px 0 0; }
 </style>

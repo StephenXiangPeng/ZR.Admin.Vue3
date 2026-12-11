@@ -1,5 +1,5 @@
 # 使用官方Node.js镜像作为构建环境
-FROM node:18-alpine AS builder
+FROM node:22-alpine AS builder
 
 # 设置工作目录
 WORKDIR /app
