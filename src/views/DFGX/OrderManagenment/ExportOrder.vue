@@ -85,6 +85,7 @@
           <div>
             <CustomerSalesBindings />
             <OrderWorkbookReview @imported="getOrderList" />
+            <el-button :loading="checkingProduction" @click="checkProduction">检查生产端连接</el-button>
             <el-button type="primary" :disabled="!selectedRows.length" @click="exportSelected">
               <el-icon><Document /></el-icon>
               导出订单
@@ -368,6 +369,20 @@ const pagination = reactive({
 const loading = ref(false)
 
 // 选择的行
+const checkingProduction = ref(false)
+async function checkProduction() {
+  checkingProduction.value = true
+  try {
+    const response = await request({ url: '/dfgx/production/connection', method: 'get' })
+    if (response.code === 200) ElMessage.success('生产端工序接口已响应')
+    else ElMessage.error(response.msg || '生产端连接异常')
+  } catch {
+    ElMessage.error('生产端连接异常')
+  } finally {
+    checkingProduction.value = false
+  }
+}
+
 const selectedRows = ref<any[]>([])
 
 // 详情对话框

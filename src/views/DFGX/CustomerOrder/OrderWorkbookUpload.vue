@@ -21,7 +21,15 @@ async function upload(file, files) {
   uploading.value = true
   try {
     const response = await uploadOrderWorkbook(file.raw)
-    if (response.code === 200) ElMessage.success('Spreadsheet uploaded and awaiting review')
+    if (response.code === 200) {
+      const { importedCount = 0, needsReview } = response.data ?? {}
+      if (importedCount) {
+        ElMessage.success(`${importedCount} order(s) created. View them in Order List.` +
+          (needsReview ? ' Remaining rows are awaiting review.' : ''))
+      } else {
+        ElMessage.info('Spreadsheet uploaded and awaiting review')
+      }
+    }
     else ElMessage.error(response.msg || 'Upload failed')
   } catch {
     // The request client displays the server error.
